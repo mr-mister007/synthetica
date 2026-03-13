@@ -1,4 +1,4 @@
-import { ai } from './gemini';
+import { genAI } from './gemini';
 
 export type Persona = {
   name: string;
@@ -23,9 +23,10 @@ export type DebateResult = {
   synthesis: string;
 };
 
-const MODEL = 'gemini-2.5-flash';
+const MODEL_NAME = 'gemini-1.5-flash';
 
 export async function orchestrateDebate(topic: string, onProgress: (msg: string) => void): Promise<DebateResult> {
+  const model = genAI.getGenerativeModel({ model: MODEL_NAME });
   onProgress("Defining personas and gathering initial perspectives...");
   
   // 1. Define Personas AND Stances in ONE call
@@ -44,13 +45,12 @@ Respond ONLY with a JSON array of objects:
   ]
 }`;
 
-  const initialRes = await ai.models.generateContent({
-    model: MODEL,
-    contents: initialPrompt,
-    config: { responseMimeType: 'application/json' }
+  const initialRes = await model.generateContent({
+    contents: [{ role: 'user', parts: [{ text: initialPrompt }] }],
+    generationConfig: { responseMimeType: 'application/json' }
   });
 
-  const initialData = JSON.parse(initialRes.text || "{}");
+  const initialData = JSON.parse(initialRes.response.text() || "{}");
   const personas: Persona[] = initialData.personas;
   const stances: DebateStance[] = personas.map((p: any) => ({
     persona: p,
@@ -78,13 +78,12 @@ Respond ONLY with a JSON array of objects:
   ]
 }`;
 
-  const rebuttalRes = await ai.models.generateContent({
-    model: MODEL,
-    contents: rebuttalPrompt,
-    config: { responseMimeType: 'application/json' }
+  const rebuttalRes = await model.generateContent({
+    contents: [{ role: 'user', parts: [{ text: rebuttalPrompt }] }],
+    generationConfig: { responseMimeType: 'application/json' }
   });
 
-  const rebuttalData = JSON.parse(rebuttalRes.text || "{}");
+  const rebuttalData = JSON.parse(rebuttalRes.response.text() || "{}");
   const rebuttals: DebateRebuttal[] = personas.map(p => ({
     persona: p,
     rebuttal: rebuttalData.rebuttals.find((r: any) => r.personaName === p.name)?.rebuttal || ""
@@ -110,13 +109,15 @@ Write a comprehensive Markdown report with:
 TRANSCRIPT:
 ${fullDebateContext}`;
 
-  const synthesisRes = await ai.models.generateContent({ model: MODEL, contents: synthesisPrompt });
+  const synthesisRes = await model.generateContent({
+    contents: [{ role: 'user', parts: [{ text: synthesisPrompt }] }]
+  });
   
   onProgress("Debate complete.");
   return {
     personas,
     stances,
     rebuttals,
-    synthesis: synthesisRes.text || ""
+    synthesis: synthesisRes.response.text() || ""
   };
 }
